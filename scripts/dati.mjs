@@ -148,10 +148,23 @@ for (const { f, s } of allSt) {
   console.error(`${f.fiume} ${s.name}: dato anomalo (da ${cand.base} a ${v} m senza conferme), escluso dagli avvisi`);
 }
 
+// la Action fallisce (e GitHub manda la mail) se il dato più recente ha più di due ore, ma una volta sola:
+// con un giro ogni 15 minuti un fermo di ARPAE di una notte farebbe decine di mail. Quando la mail è partita
+// lo si segna in dati.json (livelliFermi) e la si ripete solo dopo 24 ore; col dato di nuovo fresco il segno sparisce.
+const newest = Math.max(0, ...out.fiumi.flatMap(f => f.stazioni.map(s => s.series.at(-1)?.[0] ?? 0)));
+let segnala = false;
+if (Date.now() - newest > 2 * 3600e3) {
+  const gia = prev?.livelliFermi?.segnalato;
+  segnala = !gia || Date.now() - gia > 24 * 3600e3;
+  out.livelliFermi = { dal: newest, segnalato: segnala ? Date.now() : gia };
+}
+
 await writeFile("dati.json", JSON.stringify(out) + "\n");
 for (const f of out.fiumi) console.log(`${f.fiume}: ` + f.stazioni.map(s => `${s.name} ${s.series.at(-1)?.[1] ?? "n.d."}`).join(" · "));
 console.log(`allerte oggi: ${out.oggi ? "ok" : "mancanti"} · domani: ${out.domani ? "ok" : "mancanti"} · problemi: ${problems}`);
 
-// la Action fallisce (e GitHub manda la mail) solo se il dato più recente ha più di due ore
-const newest = Math.max(0, ...out.fiumi.flatMap(f => f.stazioni.map(s => s.series.at(-1)?.[0] ?? 0)));
-if (Date.now() - newest > 2 * 3600e3) { console.error("Livelli fermi da più di due ore"); process.exit(1); }
+if (out.livelliFermi) {
+  const quando = new Date(newest).toLocaleString("it-IT", { timeZone: "Europe/Rome" });
+  if (segnala) { console.error(`Livelli fermi da più di due ore (ultimo dato ${quando})`); process.exit(1); }
+  console.log(`Livelli ancora fermi (ultimo dato ${quando}), già segnalato: niente mail`);
+}
