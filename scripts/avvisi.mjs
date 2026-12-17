@@ -1,7 +1,10 @@
 // Avvisi immediati nel canale Telegram: allerta che compare o sale di colore in una zona romagnola,
 // fiume che supera una soglia. Gira nella Action ogni 15 minuti, dopo scripts/dati.mjs.
-// Quello che è già stato avvisato sta in dati.json ("avvisi"), ripreso dalla versione pubblicata:
+// Quello che è già stato avvisato sta in dati.json ("avvisi"), ripreso dal giro precedente:
 // così ogni novità arriva una volta sola, anche a PC spento.
+// Il giro precedente si legge da memoria/dati.json (cache delle Action, vedi pubblica.yml); se manca, dal sito
+// pubblicato, ma solo se è fresco. Il 17/12/2026 Pages ha smesso per ore di mettere online i deploy pur dandoli
+// riusciti: la memoria letta dal sito restava quella vecchia e lo stesso avviso è ripartito a ogni giro.
 // Per non bombardare il canale: un solo messaggio per giro, fiumi per fiume e non per stazione,
 // notifica con suono solo da arancione / soglia 2 in su (di notte solo rossa / soglia 3), il resto arriva muto.
 import { readFile, writeFile } from "node:fs/promises";
@@ -14,11 +17,20 @@ const RIARMO_M = 0.10;   // un fiume torna avvisabile solo dopo essere sceso di 
 const NOTTE = [22, 7];   // ore di Roma in cui suona solo il livello più grave
 
 const cur = JSON.parse(await readFile("dati.json", "utf8"));
+const PREV_FILE = process.env.PREV_FILE || "memoria/dati.json";
+const SITO_FRESCO_MS = 3600e3;   // oltre un'ora il sito pubblicato non fa più da memoria: vuol dire che non si aggiorna
 let prev = null;
-try {
-  if (process.env.PREV_FILE) prev = JSON.parse(await readFile(process.env.PREV_FILE, "utf8"));   // per le prove in locale
-  else { const r = await fetch(PREV_URL + "?t=" + Date.now()); if (r.ok) prev = await r.json(); }
-} catch { /* sito non raggiungibile: si riparte come prima esecuzione */ }
+try { prev = JSON.parse(await readFile(PREV_FILE, "utf8")); }
+catch {
+  try {
+    const r = await fetch(PREV_URL + "?t=" + Date.now());
+    if (r.ok) prev = await r.json();
+    if (prev && Date.now() - (prev.scaricato ?? 0) > SITO_FRESCO_MS) {
+      console.log(`memoria assente e sito pubblicato fermo alle ${new Date(prev.scaricato ?? 0).toISOString()}: non mi fido, riparto come prima esecuzione`);
+      prev = null;
+    }
+  } catch { /* sito non raggiungibile: si riparte come prima esecuzione */ }
+}
 const first = !prev?.avvisi;
 const state = prev?.avvisi ?? { allerte: {}, fiumi: {} };
 // fino al 28/10/2026 lo stato era per stazione: al primo giro col nuovo formato si registrano i fiumi senza avvisare

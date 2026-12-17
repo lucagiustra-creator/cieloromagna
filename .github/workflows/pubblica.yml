@@ -29,6 +29,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # Memoria tra un giro e l'altro (avvisi già mandati, mail già segnalate, stazioni anomale, ultimo dato buono):
+      # è il dati.json del giro precedente, tenuto nella cache delle Action e non più riletto dal sito pubblicato.
+      # Il 17/12/2026 Pages ha smesso per ore di mettere online i deploy pur dandoli riusciti: il sito restava quello
+      # vecchio, la memoria con lui, e lo stesso avviso Telegram è ripartito a ogni giro.
+      # Ogni giro salva una cache nuova (le chiavi non si sovrascrivono) e riprende la più recente; GitHub toglie
+      # da solo quelle che nessuno legge da 7 giorni.
+      - name: Riprende il dati.json del giro precedente
+        uses: actions/cache/restore@v4
+        with:
+          path: memoria
+          key: memoria-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: memoria-
       - name: Scarica allerte e livelli da ARPAE
         id: dati
         continue-on-error: true          # il sito va online lo stesso, con l'ultimo dato buono
@@ -40,6 +52,16 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT: ${{ vars.TELEGRAM_CHAT }}
+      # subito dopo gli avvisi e prima del deploy: la memoria si salva anche se la pubblicazione va male
+      - name: Mette da parte il dati.json per il prossimo giro
+        if: hashFiles('dati.json') != ''
+        run: mkdir -p memoria && cp dati.json memoria/dati.json
+      - name: Salva la memoria
+        if: hashFiles('dati.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: memoria
+          key: memoria-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prepara il sito
         run: |
           mkdir _site

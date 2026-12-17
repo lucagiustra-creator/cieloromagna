@@ -1,7 +1,7 @@
 // Scarica da Allerta Meteo Emilia-Romagna (ARPAE) le allerte di oggi e domani e i livelli dei fiumi romagnoli,
 // e li salva in dati.json accanto alla pagina: il server ARPAE non permette la lettura diretta dal browser.
 // Se ARPAE non risponde riusa l'ultimo dati.json pubblicato, così la pagina mostra il dato vecchio con la sua ora.
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 const API = "https://allertameteo.regione.emilia-romagna.it/o/api/allerta";
 const LEVEL = "254,0,0/1,-,-,-/B13215";
@@ -81,8 +81,10 @@ async function mapLimit(items, n, fn) {
   return out;
 }
 
+// il giro precedente: memoria/dati.json (cache delle Action, vedi pubblica.yml); se manca, l'ultimo pubblicato sul sito
 let prev = null;
-try { prev = await json(PREV_URL); } catch { /* primo giro o sito non raggiungibile */ }
+try { prev = JSON.parse(await readFile(process.env.PREV_FILE || "memoria/dati.json", "utf8")); }
+catch { try { prev = await json(PREV_URL); } catch { /* primo giro o sito non raggiungibile */ } }
 
 const out = { fonte: "Allerta Meteo Emilia-Romagna", scaricato: Date.now() };
 // memoria degli avvisi Telegram già mandati: la aggiorna scripts/avvisi.mjs, qui si conserva se quel passo fallisce
